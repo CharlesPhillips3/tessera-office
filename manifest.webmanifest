@@ -1,0 +1,11 @@
+{
+  "name": "Tessera Office",
+  "short_name": "Tessera",
+  "description": "Documents, spreadsheets, slides, mail & calendar, notes, a web page builder and an image editor — in your browser.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f4f5f7",
+  "theme_color": "#3f51e0",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}
