@@ -43,7 +43,9 @@ T.palette = async () => {
     { k: 'Home dashboard', s: 'Go to', run: () => T.saveNow().then(T.home), ic: 'docs' },
     { k: 'Open a file from my computer', s: 'File', run: T.openFromDisk, ic: 'open' },
     ...(T.rec ? [{ k: 'Share / work together', s: 'This file', run: () => T.collab.share(), ic: 'user' }, { k: 'Version history', s: 'This file', run: () => T.versions.show(), ic: 'undo' }, ...(T.cur.exports || []).map((x, i) => ({ k: 'Download as ' + x.label, s: 'This file', run: () => T.$(`[data-cmd="file:exp${i}"]`)?.click(), ic: 'save' }))] : []),
+    ...ribbonActs(),
     { k: 'Switch light / dark theme', s: 'Settings', run: T.cycleTheme, ic: 'shape' },
+    ...(T.settings ? [{ k: 'Settings, updates & backups', s: 'Settings', run: T.settings, ic: 'shape' }, { k: 'Check for updates', s: 'Settings', run: () => T.checkUpdate(false), ic: 'down' }, { k: 'Back up everything', s: 'Settings', run: T.backupAll, ic: 'save' }] : []),
     { k: 'Keyboard shortcuts', s: 'Help', run: shortcuts, ic: 'text' },
     ...files.map(r => ({ k: r.name, s: T.apps[r.app].name + ' · ' + T.fmtDate(r.updated), run: async () => T.openRec(await T.store.get(r.id)), c: T.apps[r.app].color, ic: r.app }))
   ];
@@ -63,12 +65,25 @@ T.palette = async () => {
   render(); q.focus();
 };
 function close() { pal && pal.remove(); pal = null; }
+/* every command on the current app's ribbon becomes searchable ("Tell me what you want to do") */
+function ribbonActs() {
+  const rb = T.$('#ribbon'); if (!rb || !T.cur || !T.rec) return [];
+  const tabs = T.$$('.rtab', rb), out = [], seen = new Set(), app = T.cur;
+  const where = el => { const p = el.closest('.rpanel'); const tab = tabs[+p?.dataset.panel]; const grp = el.closest('.grp')?.querySelector('.lbl')?.textContent || ''; return { tab, s: (tab ? tab.textContent : '') + (grp ? ' › ' + grp : '') }; };
+  const open = tab => { if (tab && !tab.classList.contains('on')) tab.click(); };
+  T.$$('button[data-cmd]', rb).forEach(b => { const c = b.dataset.cmd; if (/^file:exp/.test(c)) return; const k = (b.getAttribute('aria-label') || b.textContent || '').trim(); if (!k || seen.has(k + c + (b.dataset.val || ''))) return; seen.add(k + c + (b.dataset.val || '')); const w = where(b); out.push({ k, s: w.s, ic: app.id, c: app.color, run: () => { open(w.tab); setTimeout(() => b.click(), 30); } }); });
+  T.$$('select[data-cmd]', rb).forEach(sel => { const w = where(sel); const name = (sel.title || sel.options[0]?.textContent || '').replace(/…$/, ''); [...sel.options].forEach(o => { if (!o.value) return; out.push({ k: `${name}: ${o.textContent}`, s: w.s, ic: app.id, c: app.color, run: () => { open(w.tab); sel.value = o.value; sel.dispatchEvent(new Event('change', { bubbles: true })); } }); }); });
+  return out;
+}
 function shortcuts() {
-  const rows = [['Ctrl+K', 'Search files, apps and commands'], ['Ctrl+S', 'Save now (it also saves automatically)'], ['Ctrl+O', 'Open a file from your computer'], ['Ctrl+Z / Ctrl+Y', 'Undo / redo'], ['Ctrl+B / I / U', 'Bold / italic / underline'], ['Ctrl+F', 'Find (Docs, Sheets)'], ['Ctrl+Enter', 'Page break (Docs)'], ['F2', 'Edit cell (Sheets)'], ['Ctrl+D / Ctrl+R', 'Fill down / right (Sheets)'], ['F5', 'Start slide show (Slides)'], ['V M C B E G W D L R O T I H', 'Image Studio tools'], ['[ and ]', 'Brush size (Image Studio)'], ['Space + drag', 'Pan the image'], ['Ctrl+0', 'Fit image to window']];
+  const rows = [['Ctrl+K', 'Search files, apps and every ribbon command'], ['Ctrl+S', 'Save now (it also saves automatically)'], ['Ctrl+Shift+S', 'Save a Word / Excel / PowerPoint copy to a folder (installed version)'], ['Ctrl+O', 'Open a file from your computer'], ['Ctrl+Alt+N', 'New file in this app'], ['Ctrl+Z / Ctrl+Y', 'Undo / redo'], ['Ctrl+B / I / U', 'Bold / italic / underline'], ['Ctrl+F', 'Find (Docs, Sheets)'],
+    ['Ctrl+Enter', 'Page break (Docs)'], ['Ctrl+E / L / R / J', 'Center / left / right / justify (Docs)'], ['Ctrl+Alt+1 / 2 / 3', 'Heading 1 / 2 / 3 (Docs)'], ['Ctrl+Alt+M', 'New comment (Docs)'], ['Ctrl+Shift+V', 'Paste as plain text (Docs) · paste values (Sheets)'],
+    ['F2', 'Edit cell (Sheets)'], ['Ctrl+D / Ctrl+R', 'Fill down / right (Sheets)'], ['Ctrl+Shift+L', 'Filter on / off (Sheets)'], ['Ctrl+1', 'Format cells (Sheets)'], ['Ctrl+;', "Today's date (Sheets)"], ['Ctrl+`', 'Show formulas (Sheets)'], ['Alt+↓', 'Open a cell’s dropdown list (Sheets)'],
+    ['F5 / Shift+F5', 'Slide show from the start / this slide (Slides)'], ['Ctrl+M', 'New slide (Slides)'], ['Ctrl+C / X / V', 'Copy, cut, paste items and pictures (Slides)'], ['Tab', 'Select the next item (Slides)'], ['V M C B E G W D L R O T I H', 'Image Studio tools'], ['[ and ]', 'Brush size (Image Studio)'], ['Space + drag', 'Pan the image'], ['Ctrl+0', 'Fit image to window']];
   T.modal({ title: 'Keyboard shortcuts', body: `<table class="ct-table">${rows.map(([k, v]) => `<tr><td><b>${T.esc(k)}</b></td><td>${T.esc(v)}</td></tr>`).join('')}</table><p class="note">On a Mac use ⌘ instead of Ctrl.</p>` });
 }
 T.shortcuts = shortcuts;
 
 /* ---------- installable app (works when served from GitHub Pages / any https host) ---------- */
-T.registerSW = () => { try { if ('serviceWorker' in navigator && /^https:|^http:\/\/localhost/.test(location.href) && !/claude/.test(location.host)) navigator.serviceWorker.register('sw.js').catch(() => { }); } catch (e) { } };
+T.registerSW = () => { try { if ('serviceWorker' in navigator && location.protocol === 'https:' && !/claude/.test(location.host)) navigator.serviceWorker.register('sw.js?v=' + T.version).catch(() => { }); } catch (e) { } };
 })();

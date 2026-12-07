@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# Tessera Office launcher.
+#   tessera-office                 open the dashboard
+#   tessera-office FILE...         open files (Word, Excel, PowerPoint, CSV, images…)
+#   tessera-office --app docs      open one app's start screen (docs, sheets, slides, mail, notes, web, image, music, video, meet)
+#   tessera-office --about         open Settings / check for updates
+#   tessera-office --update        update from GitHub in this terminal
+CONF="$HOME/.config/tessera-office"
+PORT="$(cat "$CONF/port" 2>/dev/null || echo 47900)"
+DIR="$(cat "$CONF/dir" 2>/dev/null || echo "$HOME/.local/share/tessera-office")"
+BASE="http://127.0.0.1:$PORT/"
+app=""; about=0; files=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --app) app="${2:-}"; shift 2 ;;
+    --about) about=1; shift ;;
+    --update) exec bash "$DIR/update.sh" ;;
+    --) shift; files+=("$@"); break ;;
+    *) files+=("$1"); shift ;;
+  esac
+done
+
+up() { python3 - "$PORT" <<'PY' >/dev/null 2>&1
+import sys, urllib.request
+urllib.request.urlopen(f"http://127.0.0.1:{sys.argv[1]}/api/info", timeout=1).read()
+PY
+}
+if ! up; then
+  systemctl --user start tessera-office.service 2>/dev/null || (nohup python3 "$DIR/server/tessera_server.py" --port "$PORT" --root "$DIR" >"$CONF/server.log" 2>&1 &)
+  for _ in $(seq 1 40); do up && break; sleep 0.25; done
+fi
+
+enc() { python3 -c 'import sys,urllib.parse;print(urllib.parse.quote(sys.argv[1], safe=""))' "$1"; }
+urls=()
+if [ ${#files[@]} -gt 0 ]; then
+  for f in "${files[@]}"; do
+    case "$f" in file://*) f="$(python3 -c 'import sys,urllib.parse;print(urllib.parse.unquote(urllib.parse.urlsplit(sys.argv[1]).path))' "$f")" ;; esac
+    urls+=("${BASE}?file=$(enc "$(realpath -- "$f")")")
+  done
+elif [ "$about" = 1 ]; then urls+=("${BASE}?about=1")
+elif [ -n "$app" ]; then urls+=("${BASE}?start=$app")
+else urls+=("$BASE"); fi
+
+open_url() {
+  for b in chromium-browser chromium google-chrome firefox; do
+    if command -v "$b" >/dev/null 2>&1; then
+      case "$b" in
+        firefox) "$b" --new-window "$1" >/dev/null 2>&1 & ;;
+        *) "$b" --app="$1" --class=TesseraOffice >/dev/null 2>&1 & ;;
+      esac
+      return
+    fi
+  done
+  xdg-open "$1" >/dev/null 2>&1 &
+}
+for u in "${urls[@]}"; do open_url "$u"; sleep 0.3; done

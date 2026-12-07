@@ -1,6 +1,6 @@
 /* Tessera Office — core shell: storage, ribbon, dialogs, files, home screen */
 (() => {
-const T = window.T = { apps: {}, order: [], cur: null, rec: null, version: '1.0.0' };
+const T = window.T = { apps: {}, order: [], cur: null, rec: null, version: '2.0.0' };
 T.esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 T.uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 T.$ = (s, r = document) => r.querySelector(s);
@@ -111,7 +111,7 @@ T.modal = ({ title, body = '', buttons = [{ label: 'OK', value: true, pri: true 
   document.addEventListener('keydown', esc, true);
   const vals = () => { const o = {}; f.querySelectorAll('[name]').forEach(el => { if (el.type === 'radio') { if (el.checked) o[el.name] = el.value; } else o[el.name] = el.type === 'checkbox' ? el.checked : el.value; }); return o; };
   f.onsubmit = e => { e.preventDefault(); const b = buttons.find(b => b.pri); done({ value: b ? b.value : true, ...vals() }); };
-  f.querySelectorAll('button[type=button]').forEach(btn => btn.onclick = () => { const b = buttons[btn.dataset.i]; done(b.value == null ? null : { value: b.value, ...vals() }); });
+  f.querySelectorAll('.mf button[type=button]').forEach(btn => btn.onclick = () => { const b = buttons[btn.dataset.i]; done(b.value == null ? null : { value: b.value, ...vals() }); });
   ov.addEventListener('mousedown', e => { if (e.target === ov) done(null); });
   document.body.appendChild(ov);
   onOpen && onOpen(f);
@@ -185,10 +185,11 @@ T.ribbon = (tabs, handler) => {
 };
 function fileTab(app) {
   const ex = (app.exports || []).map((x, i) => T.rb('file:exp' + i, x.label, I.save, { big: true, title: 'Download as ' + x.label })).join('');
-  return T.grp('File', [T.rb('file:new', 'New', I.plus, { big: true }), T.rb('file:open', 'Open', I.open, { big: true }), T.rb('file:dup', 'Make a copy', I.copy, { big: true })]) +
+  const local = !!T.local;
+  return T.grp('File', [T.rb('file:new', 'New', I.plus, { big: true }), T.rb('file:open', 'Open', I.open, { big: true, title: 'Open a file (Ctrl+O)' }), ...(local ? [T.rb('file:browse', 'Browse files', I.open, { big: true, title: 'Open from Documents, Desktop or a USB drive' }), T.rb('file:saveas', 'Save to computer', I.save, { big: true, title: 'Save a Word / Excel / PowerPoint copy in a folder (Ctrl+Shift+S)' })] : []), T.rb('file:dup', 'Make a copy', I.copy, { big: true })]) +
     T.grp('Download', [ex || '<span class="lbl">Nothing to export</span>']) +
-    (app.print ? T.grp('Print', [T.rb('file:print', 'Print', I.print, { big: true })]) : '') +
-    T.grp('Manage', [T.rb('file:del', 'Delete', I.trash, { big: true }), T.rb('file:home', 'Close', I.docs, { big: true })]);
+    (app.print ? T.grp('Print & PDF', [T.rb('file:print', 'Print', I.print, { big: true }), T.rb('file:pdf', 'Save as PDF', I.save, { big: true, title: 'Opens print; choose “Save as PDF” as the printer' })]) : '') +
+    T.grp('Manage', [T.rb('file:hist', 'Version history', I.undo, { big: true }), T.rb('file:del', 'Delete', I.trash, { big: true }), T.rb('file:home', 'Close', I.docs, { big: true })]);
 }
 async function fileCmd(c) {
   const app = T.cur;
@@ -196,6 +197,10 @@ async function fileCmd(c) {
   if (c === 'open') return T.openFromDisk();
   if (c === 'home') { await T.saveNow(); return T.home(); }
   if (c === 'print') return app.print();
+  if (c === 'pdf') { T.toast('In the print window, choose “Save as PDF” as the printer', 5000); return app.print(); }
+  if (c === 'browse') return T.browseOpen();
+  if (c === 'saveas') return T.saveAs();
+  if (c === 'hist') return T.versions.show();
   if (c === 'dup') { await T.saveNow(); const r = { ...T.rec, id: T.uid(), name: T.rec.name + ' (copy)', updated: Date.now(), data: structuredClone(T.rec.data) }; await T.store.put(r); return T.openRec(r); }
   if (c === 'del') { if (await T.confirm('Delete file', `Delete “${T.rec.name}”? This can't be undone.`, 'Delete', true)) { await T.store.del(T.rec.id); T.rec = null; T.home(); } return; }
   if (c.startsWith('exp')) {
@@ -222,11 +227,11 @@ T.saveNow = async () => {
   if (T.versions) T.versions.snap(T.rec);
 };
 T.saveNowSilent = () => { if (T.rec && T.cur) { try { T.rec.data = T.cur.getData(); } catch (e) { } } };
-T.newFile = async (appId, name, data) => {
+T.newFile = async (appId, name, data, extra = {}) => {
   await T.saveNow();
   const app = T.apps[appId];
   if (!data && app.chooseNew) { const r = await app.chooseNew(); if (!r) return; data = r.data; name = name || r.name; }
-  const rec = { id: app.singleton ? app.id : T.uid(), app: appId, name: name || app.untitled || ('Untitled ' + app.noun), created: Date.now(), updated: Date.now(), data: data || app.blank() };
+  const rec = { id: app.singleton ? app.id : T.uid(), app: appId, name: name || app.untitled || ('Untitled ' + app.noun), created: Date.now(), updated: Date.now(), data: data || app.blank(), ...extra };
   if (app.singleton) { const ex = await T.store.get(app.id); if (ex) return T.openRec(ex); }
   await T.store.put(rec); T.openRec(rec);
 };
@@ -252,7 +257,7 @@ T.openFromDisk = async () => {
   if (!files || !files.length) return;
   for (const f of files) await T.importFile(f);
 };
-T.importFile = async f => {
+T.importFile = async (f, extra = {}) => {
   const ext = (f.name.split('.').pop() || '').toLowerCase();
   const app = T.appForExt(ext);
   if (!app) return T.toast(`Tessera can't open .${ext} files yet.`);
@@ -261,13 +266,17 @@ T.importFile = async f => {
     const data = await app.importFile(f, ext);
     if (data === undefined) return;
     if (app.singleton) return;
-    await T.newFile(app.id, f.name.replace(/\.[^.]+$/, ''), data);
+    if (extra.diskPath) { /* the same file opened again: refresh its existing copy instead of making a duplicate */
+      const ex = (await T.store.list()).find(r => r.app === app.id && r.diskPath === extra.diskPath);
+      if (ex) { await T.saveNow(); const full = await T.store.get(ex.id); if (full) { if (T.versions && T.versions.snap) { try { await T.versions.snap(full, true); } catch (e) { } } full.data = data; full.updated = Date.now(); await T.store.put(full); return T.openRec(full); } }
+    }
+    await T.newFile(app.id, f.name.replace(/\.[^.]+$/, ''), data, extra);
   } catch (e) { console.error(e); T.toast('Could not open ' + f.name + ': ' + e.message, 5000); }
 };
 
 /* ---------- home ---------- */
 const BLURB = { music: 'Make beats, melodies and songs; record your voice; export WAV', video: 'Edit videos with titles, music and fades; export video or GIF', meet: 'Team chat channels, video calls and screen sharing — invite with a link', image: 'Edit photos with layers & filters. Thumbnails, GIFs, graphics for sites and slides', docs: 'Write letters, reports and papers. Opens & saves .docx', sheets: 'Budgets, trackers and models with formulas & charts. .xlsx & .csv', slides: 'Build decks and present full screen. Saves .pptx', mail: 'Mail drafts, calendar and contacts. .eml, .ics, .vcf', notes: 'Notebooks with sections, pages, to-dos and tags', web: 'Design web pages visually, then edit the code. Exports a site' };
-T.home = async (q = '') => {
+T.home = async (q = '', only = null) => {
   if (T.cur && T.cur.unmount) T.cur.unmount();
   if (T.collab) T.collab.onClose();
   T.cur = null; T.rec = null;
@@ -275,6 +284,7 @@ T.home = async (q = '') => {
   T.$('#ribbon').innerHTML = '';
   try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { }
   const st = T.$('#stage');
+  if (only && T.apps[only]) return startScreen(st, only);
   const tiles = ['#3f51e0', '#138a5b', '#e2552d', '#0f8aa8', '#7b4fd6', '#c98a0b', '#138a5b', '#c98a0b', '#3f51e0'];
   st.innerHTML = `<div class="home-wrap">
    <section class="hero"><div><h1>What are you working on today?</h1><p>Ten apps, one place. Everything saves automatically, you can open and download Office files anytime, and any file can be shared to work on together live. Press <b>Ctrl+K</b> to jump anywhere.</p></div>
@@ -283,7 +293,7 @@ T.home = async (q = '') => {
    <section class="recent"><div class="recent-head"><h2>Recent files</h2><input class="search" id="hsearch" type="search" placeholder="Search files" value="${T.esc(q)}" aria-label="Search files"><span class="grow"></span><button type="button" class="btn" id="hopen">Open from computer</button></div>
    <div class="flist" id="flist"></div>
    <p class="note">${T.store.persistent ? 'Files are kept in this browser on this device. Download a copy (File tab) to keep it elsewhere.' : 'Your browser is not allowing storage here, so files last only until you close this page. Download copies from the File tab.'} Drop files anywhere to open them.</p></section></div>`;
-  st.querySelector('.apps').onclick = e => { const b = e.target.closest('[data-new]'); if (b) T.newFile(b.dataset.new); };
+  st.querySelector('.apps').onclick = e => { const b = e.target.closest('[data-new]'); if (!b) return; const id = b.dataset.new; if (T.templates && T.templates[id]) T.home('', id); else T.newFile(id); };
   T.$('#hopen').onclick = T.openFromDisk;
   const draw = async () => {
     const qq = T.$('#hsearch').value.toLowerCase();
@@ -297,6 +307,30 @@ T.home = async (q = '') => {
   draw();
 };
 
+/* ---------- per-app start screen: Blank + templates + this app's recent files ---------- */
+async function startScreen(st, id) {
+  const a = T.apps[id], tpls = (T.templates && T.templates[id]) || [];
+  document.documentElement.style.setProperty('--accent', a.color);
+  st.innerHTML = `<div class="home-wrap start-wrap" style="--c:${a.color}">
+   <section class="start-hero"><button type="button" class="btn" id="stBack">← All apps</button><div class="start-title"><span class="ic">${I[id]}</span><h1>${T.esc(a.name)}</h1></div><span class="grow"></span><button type="button" class="btn" id="stOpen">${I.open} Open a file</button></section>
+   <section class="tpl-row"><h2>Start something new</h2><div class="tpl-cards">${[{ id: '__blank', name: 'Blank ' + a.noun, desc: 'Start from scratch' }, ...tpls].map((t, i) => `<button type="button" class="tpl-card" data-i="${i}"><span class="tpl-prev" data-i="${i}"></span><b></b><small></small></button>`).join('')}</div></section>
+   <section class="recent"><div class="recent-head"><h2>Recent</h2><input class="search" id="stQ" type="search" placeholder="Search ${T.esc(a.name)} files"></div><div class="flist" id="stList"></div></section></div>`;
+  const all = [{ id: '__blank', name: 'Blank ' + a.noun, desc: 'Start from scratch', data: () => a.blank() }, ...tpls];
+  T.$$('.tpl-card', st).forEach((c, i) => { c.querySelector('b').textContent = all[i].name; c.querySelector('small').textContent = all[i].desc || ''; const pv = c.querySelector('.tpl-prev'); try { pv.innerHTML = a.thumb ? a.thumb(all[i].data()) : ''; } catch (e) { console.warn(e); } });
+  T.$('.tpl-cards', st).onclick = e => { const c = e.target.closest('.tpl-card'); if (!c) return; const t = all[+c.dataset.i]; T.newFile(id, t.id === '__blank' ? null : t.name, t.id === '__blank' ? (a.chooseNew ? undefined : a.blank()) : t.data()); };
+  T.$('#stBack').onclick = () => T.home();
+  T.$('#stOpen').onclick = T.local ? T.browseOpen : T.openFromDisk;
+  const draw = async () => {
+    const qq = T.$('#stQ').value.toLowerCase();
+    const list = (await T.store.list()).filter(r => r.app === id && (!qq || r.name.toLowerCase().includes(qq))).sort((x, y) => y.updated - x.updated);
+    T.$('#stList').innerHTML = list.length ? list.map(r => `<div class="frow" data-id="${T.esc(r.id)}" style="--c:${a.color}" tabindex="0"><span class="ic">${I[id]}</span><span class="nm"></span><span class="dt">${T.fmtDate(r.updated)}</span><span class="ty">${r.diskPath ? '💾 on disk' : ''}</span></div>`).join('') : `<div class="empty">No ${T.esc(a.name)} files yet.</div>`;
+    T.$$('#stList .frow').forEach((row, i) => row.querySelector('.nm').textContent = list[i].name);
+  };
+  T.$('#stQ').oninput = T.debounce(draw, 150);
+  T.$('#stList').onclick = async e => { const r = e.target.closest('.frow'); if (r) T.openRec(await T.store.get(r.dataset.id)); };
+  draw();
+}
+
 /* ---------- boot ---------- */
 T.start = async () => {
   await T.store.init();
@@ -309,7 +343,8 @@ T.start = async () => {
   T.registerSW && T.registerSW();
   T.$('#fileName').oninput = () => T.changed();
   document.addEventListener('keydown', e => {
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); T.saveNow().then(() => T.cur && T.toast('Saved')); }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); if (e.shiftKey && T.local && T.cur) T.saveAs(); else if (T.saveCommand) T.saveCommand(); else T.saveNow().then(() => T.cur && T.toast('Saved')); }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'n' && e.altKey) { e.preventDefault(); if (T.cur) T.newFile(T.cur.id); }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'o') { e.preventDefault(); T.openFromDisk(); }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && !e.target.closest('.page,.ws-canvas,.nt-ed')) { e.preventDefault(); T.palette(); }
     if (e.key === '?' && !/INPUT|TEXTAREA|SELECT/.test(e.target.tagName) && !e.target.isContentEditable && !document.querySelector('.ov')) T.shortcuts();
@@ -318,7 +353,8 @@ T.start = async () => {
   addEventListener('drop', e => { if (!e.dataTransfer.files.length || e.target.closest('.ws-canvas,.page,.nt-ed,.slide')) return; e.preventDefault(); [...e.dataTransfer.files].forEach(T.importFile); });
   addEventListener('beforeunload', () => { T.saveNow(); });
   addEventListener('pagehide', () => { T.saveNow(); });
-  if (T.collab && await T.collab.boot()) { } else {
+  const localHandled = T.localBoot ? await T.localBoot() : false;
+  if (localHandled) { } else if (T.collab && await T.collab.boot()) { } else {
   const id = location.hash.slice(1);
   if (T.apps[id]) { const list = (await T.store.list()).filter(r => r.app === id).sort((a, b) => b.updated - a.updated); list[0] ? T.openRec(list[0]) : T.newFile(id); }
   else T.home();

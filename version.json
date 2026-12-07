@@ -1,0 +1,12 @@
+{
+  "version": "2.0.0",
+  "released": "2026-12-07",
+  "notes": [
+    "Raspberry Pi installer with menu entries, file opening and one-click updates",
+    "Template galleries for Docs, Sheets and Slides",
+    "Word: headers & footers with page numbers, comments, format painter, change case, read aloud",
+    "Excel: fill handle, filters, freeze panes, borders, merge, dropdown lists, conditional formatting, pivot tables, 40 more functions",
+    "PowerPoint: undo, copy/paste, drag to reorder, presenter view, animations, charts, slide numbers",
+    "Back up and restore everything; Settings & updates panel; search runs any command"
+  ]
+}
